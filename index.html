@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Descriptografar — AES/GCM (CryptoJS)</title>
+  <style>
+    :root{--accent:#0b79d0;--muted:#666}
+    body{font-family:system-ui, -apple-system, "Segoe UI", Roboto, Arial;max-width:920px;margin:28px auto;padding:18px;color:#111}
+    h1{margin:0 0 6px;font-size:1.3rem}
+    p.lead{margin:0 0 16px;color:var(--muted)}
+    .card{border:1px solid #e6e6e6;border-radius:10px;padding:14px;margin-bottom:14px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,0.04)}
+    label{display:block;font-weight:600;margin:10px 0 6px}
+    input[type="text"], input[type="password"], textarea{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #ccc;font-size:0.95rem}
+    textarea{min-height:120px;resize:vertical}
+    .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    button{padding:10px 12px;border-radius:8px;border:0;background:var(--accent);color:white;font-weight:700;cursor:pointer}
+    button.ghost{background:#f2f2f2;color:#111}
+    .small{padding:8px 10px;font-size:0.9rem}
+    .muted{color:var(--muted);font-size:0.95rem}
+    .out{white-space:pre-wrap;word-break:break-word;background:#fafafa;padding:10px;border-radius:8px;border:1px dashed #ddd;min-height:80px}
+    .hint{font-size:0.9rem;color:#444;margin-top:8px}
+    .ok{color:green}
+    .err{color:#c0392b}
+    footer{margin-top:12px;color:var(--muted);font-size:0.9rem}
+    @media (max-width:720px){ .row{flex-direction:column} }
+  </style>
+</head>
+<body>
+  <h1>Descriptografar payload (CryptoJS AES)</h1>
+  <p class="lead">Cole aqui o texto criptografado (string gerada por <code>CryptoJS.AES.encrypt(..., senha)</code>) e insira a senha. Use somente para testes.</p>
+
+  <div class="card">
+    <label for="encrypted">Texto criptografado (cole aqui)</label>
+    <textarea id="encrypted" placeholder="Cole a string criptografada (base64 produzida por CryptoJS)"></textarea>
+
+    <label for="password">Senha (a mesma usada para criptografar)</label>
+    <input id="password" type="password" value="chave-super-secreta-123" />
+
+    <div class="row" style="margin-top:12px">
+      <button id="btn-decrypt">Descriptografar</button>
+      <button id="btn-clear" class="ghost small">Limpar</button>
+      <button id="btn-paste" class="ghost small">Colar da Área de Transferência</button>
+    </div>
+
+    <div style="margin-top:12px" class="muted">Resultado:</div>
+    <div id="result" class="out" aria-live="polite"></div>
+
+    <div class="row" style="margin-top:10px">
+      <button id="btn-copy" class="small ghost">Copiar resultado</button>
+      <div id="status" style="align-self:center;margin-left:8px"></div>
+    </div>
+
+    <p class="hint">Se o conteúdo descriptografado for JSON, ele será mostrado formatado. Se a senha estiver incorreta ou o formato inválido, você verá uma mensagem de erro.</p>
+  </div>
+
+  <div class="card">
+    <strong>Exemplo rápido</strong>
+    <p class="muted" style="margin:6px 0 0">Você pode testar criptografando um JSON com o mesmo método (no seu site original) e colando aqui.</p>
+  </div>
+
+  <footer>
+    <strong>Atenção:</strong> Não use esta página para dados sensíveis em produção. Este é um utilitário para recuperar dados em ambientes de teste/local.
+  </footer>
+
+  <!-- CryptoJS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+
+  <script>
+    const $ = sel => document.querySelector(sel);
+    const encryptedEl = $('#encrypted');
+    const passwordEl = $('#password');
+    const btnDecrypt = $('#btn-decrypt');
+    const btnClear = $('#btn-clear');
+    const btnCopy = $('#btn-copy');
+    const btnPaste = $('#btn-paste');
+    const resultEl = $('#result');
+    const statusEl = $('#status');
+
+    function setStatus(text, kind){
+      statusEl.textContent = text || '';
+      statusEl.className = kind === 'err' ? 'err' : (kind === 'ok' ? 'ok' : '');
+    }
+
+    function tryParseJSON(str){
+      try {
+        const obj = JSON.parse(str);
+        return obj;
+      } catch(e){
+        return null;
+      }
+    }
+
+    function prettyPrint(data){
+      if (typeof data === 'object') return JSON.stringify(data, null, 2);
+      return String(data);
+    }
+
+    function decryptPayload(encryptedBase64, password) {
+      // encryptedBase64 deve ser a string retornada por CryptoJS.AES.encrypt(...).toString()
+      // O CryptoJS usa internamente base64 + metadados; a função abaixo tenta decodificar com a senha.
+      try {
+        const bytes = CryptoJS.AES.decrypt(String(encryptedBase64), String(password));
+        const text = bytes.toString(CryptoJS.enc.Utf8);
+        if (!text) throw new Error('Senha incorreta ou payload inválido (resultado vazio).');
+        return text;
+      } catch (err) {
+        throw new Error('Erro ao descriptografar: ' + (err.message || err));
+      }
+    }
+
+    btnDecrypt.addEventListener('click', () => {
+      setStatus('', '');
+      const encrypted = encryptedEl.value.trim();
+      const pass = passwordEl.value;
+      if (!encrypted) {
+        setStatus('Cole o texto criptografado primeiro.', 'err');
+        return;
+      }
+      if (!pass) {
+        setStatus('Informe a senha.', 'err');
+        return;
+      }
+
+      try {
+        const plain = decryptPayload(encrypted, pass);
+        // tentar parse JSON; se for JSON, formatar
+        const asObj = tryParseJSON(plain);
+        if (asObj !== null) {
+          resultEl.textContent = prettyPrint(asObj);
+        } else {
+          resultEl.textContent = plain;
+        }
+        setStatus('Descriptografado com sucesso.', 'ok');
+      } catch (err) {
+        resultEl.textContent = '';
+        setStatus(err.message || 'Falha na descriptografia.', 'err');
+      }
+    });
+
+    btnClear.addEventListener('click', () => {
+      encryptedEl.value = '';
+      resultEl.textContent = '';
+      setStatus('', '');
+    });
+
+    btnCopy.addEventListener('click', async () => {
+      const txt = resultEl.textContent || '';
+      if (!txt) {
+        setStatus('Nada para copiar.', 'err');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(txt);
+        setStatus('Resultado copiado para a área de transferência.', 'ok');
+      } catch (e) {
+        setStatus('Não foi possível copiar automaticamente.', 'err');
+      }
+    });
+
+    btnPaste.addEventListener('click', async () => {
+      try {
+        const t = await navigator.clipboard.readText();
+        encryptedEl.value = t;
+        setStatus('Colado da área de transferência.', 'ok');
+      } catch (e) {
+        setStatus('Permissão negada para acessar a área de transferência.', 'err');
+      }
+    });
+
+    // atalhos: ctrl+v no textarea ou ctrl+enter para decrypt
+    encryptedEl.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        btnDecrypt.click();
+      }
+    });
+
+    // preenchimento rápido: se quiser forçar a chave padrão, já está no value do input
+  </script>
+</body>
+</html>
